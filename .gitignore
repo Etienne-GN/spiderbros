@@ -1,0 +1,8 @@
+bin/
+obj/
+.godot/
+.mono/
+build/
+*.user
+*.csproj.user
+__pycache__/

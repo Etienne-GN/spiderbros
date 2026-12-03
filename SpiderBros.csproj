@@ -1,0 +1,16 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>SpiderBros</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The sim, the pure framework core and the tests are separate projects (referenced
+         below); keep their sources and obj/ output out of the Godot assembly. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);sim/**;tests/**;tools/**;ArcadeCore/Core/**;build/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="ArcadeCore/Core/ArcadeCore.Core.csproj" />
+    <ProjectReference Include="sim/SpiderSim.csproj" />
+  </ItemGroup>
+</Project>
