@@ -36,8 +36,6 @@ public sealed partial class Sim
     public static readonly Fx RopeReel = Fx.Frac(22, 10);
     public static readonly Fx SwingAccel = Fx.Frac(22, 100);
     public static readonly Fx RopeJumpBoost = Fx.FromInt(3);
-    public static readonly Fx SaberLen = Fx.FromInt(18);
-    public static readonly Fx SaberLungeLen = Fx.FromInt(24);
 
     public const int StartLives = 5;
 
@@ -118,6 +116,7 @@ public sealed partial class Sim
         foreach (var s in Spiders) RespawnAt(s, Level.Start(s.Index), invuln: 60);
         SpawnFriendlyWasps();
 
+        if (Mode == GameMode.Versus) StartVersusRound();
         if (Mode == GameMode.Waves)
         {
             if (!keepProgress)
@@ -136,6 +135,10 @@ public sealed partial class Sim
         Enemies.Clear();
         Projectiles.Clear();
         Crates.Clear();
+        Drops.Clear();
+        foreach (var s in Spiders) s.LastThrown = null;
+        ResetDeathZone();
+        bool randomCrates = Mode is GameMode.Waves or GameMode.Versus;
         foreach (var sp in Level.Spawns)
         {
             V2 c = Level.CellCenter(sp.Col, sp.Row);
@@ -144,9 +147,14 @@ public sealed partial class Sim
                 case SpawnKind.Ant or SpawnKind.Wasp or SpawnKind.Turret:
                     if (Mode == GameMode.Story) SpawnEnemy((EnemyKind)(byte)sp.Kind, c);
                     break;
-                case SpawnKind.Blaster: Crates.Add(new Crate { Kind = WeaponKind.Blaster, BaseKind = WeaponKind.Blaster, Pos = c }); break;
-                case SpawnKind.Saber: Crates.Add(new Crate { Kind = WeaponKind.Saber, BaseKind = WeaponKind.Saber, Pos = c }); break;
-                case SpawnKind.Shotgun: Crates.Add(new Crate { Kind = WeaponKind.Shotgun, BaseKind = WeaponKind.Shotgun, Pos = c }); break;
+                case SpawnKind.Blaster or SpawnKind.Saber or SpawnKind.Shotgun:
+                {
+                    // Story crates hold what the level says; arena crates are a lucky dip
+                    // every time they refill, like SpiderHeck's.
+                    WeaponKind k = sp.Kind switch { SpawnKind.Saber => WeaponKind.Saber, SpawnKind.Shotgun => WeaponKind.Shotgun, _ => WeaponKind.Blaster };
+                    Crates.Add(new Crate { Kind = randomCrates ? RollWeapon() : k, BaseKind = k, Random = randomCrates, Pos = c });
+                    break;
+                }
             }
         }
     }
@@ -228,8 +236,10 @@ public sealed partial class Sim
         UpdateProjectiles();
         UpdateEnemies();
         UpdateSabers();
+        UpdateDrops();
         UpdateContacts();
         UpdatePickups();
+        if (Mode == GameMode.Versus) UpdateDeathZone();
     }
 
     // --- spiders ------------------------------------------------------------------------
@@ -374,6 +384,7 @@ public sealed partial class Sim
         }
 
         UpdateWeapon(s, Hold(Buttons.Fire), Press(Buttons.Fire));
+        UpdateThrow(s, Hold(Buttons.Throw), Press(Buttons.Throw));
 
         s.Vel.X = Fx.Clamp(s.Vel.X, -MaxSpeed, MaxSpeed);
         s.Vel.Y = Fx.Clamp(s.Vel.Y, -MaxSpeed, MaxSpeed);
@@ -393,13 +404,7 @@ public sealed partial class Sim
             s.Surface = Surface.None;
         }
 
-        // Hazards.
-        Fx two = Fx.FromInt(2);
-        if (Level.BoxHits(s.Pos.X - Spider.HalfW + two, s.Pos.Y - Spider.HalfH + two,
-                          s.Pos.X + Spider.HalfW - two, s.Pos.Y + Spider.HalfH, Tile.Spikes))
-            Kill(s, -1);
-        if (s.Pos.Y > Level.PixelHeight + Fx.FromInt(32))
-            Kill(s, -1);
+        UpdateHazards(s);
     }
 
     private void FloorJump(Spider s)
@@ -483,169 +488,6 @@ public sealed partial class Sim
         s.Vel = target - s.Pos;
     }
 
-    // --- weapons ------------------------------------------------------------------------
-
-    private static readonly (Fx cos, Fx sin)[] PelletSpread =
-    {
-        (Fx.Frac(96593, 100000), -Fx.Frac(25882, 100000)), // -15 deg
-        (Fx.Frac(98769, 100000), -Fx.Frac(15643, 100000)), //  -9
-        (Fx.Frac(99863, 100000), -Fx.Frac(5234, 100000)),  //  -3
-        (Fx.Frac(99863, 100000), Fx.Frac(5234, 100000)),   //   3
-        (Fx.Frac(98769, 100000), Fx.Frac(15643, 100000)),  //   9
-        (Fx.Frac(96593, 100000), Fx.Frac(25882, 100000)),  //  15
-    };
-
-    private static Fx RecoilScale(Spider s) =>
-        (s.Has(Perk.MuscleArms) ? Fx.Frac(4, 10) : Fx.One) * (s.Has(Perk.ImmovableObject) ? Fx.Frac(6, 10) : Fx.One);
-
-    public static int MaxAmmo(Spider s, WeaponKind k) => s.Has(Perk.Efficiency) ? MaxAmmo(k) * 3 / 2 : MaxAmmo(k);
-
-    public static int MaxAmmo(WeaponKind k) => k switch
-    {
-        WeaponKind.Blaster => 30,
-        WeaponKind.Shotgun => 8,
-        _ => 0,
-    };
-
-    private void UpdateWeapon(Spider s, bool held, bool pressed)
-    {
-        if (s.Cooldown > 0) s.Cooldown--;
-        if (s.LungeTimer > 0) s.LungeTimer--;
-        if (s.Cooldown > 0) return;
-
-        switch (s.Weapon)
-        {
-            case WeaponKind.Blaster when held:
-                Shoot(s, s.Aim * Fx.FromInt(8), 70, 1, pellet: false);
-                s.Vel -= s.Aim * (Fx.Frac(5, 10) * RecoilScale(s));
-                s.Cooldown = 8;
-                s.Ammo--;
-                Emit(EventKind.Shoot, s.Pos, s.Index);
-                break;
-
-            case WeaponKind.Shotgun when pressed:
-                for (int i = 0; i < PelletSpread.Length; i++)
-                {
-                    var (cos, sin) = PelletSpread[i];
-                    Fx speed = Fx.FromInt(7) - Fx.Frac(i % 3, 3);
-                    Shoot(s, s.Aim.Rotate(cos, sin) * speed, 20, 1, pellet: true);
-                }
-                // Big kick: aim down and fire to rocket-jump.
-                s.Vel -= s.Aim * (Fx.Frac(45, 10) * RecoilScale(s));
-                s.Surface = Surface.None;
-                s.StickCooldown = 6;
-                s.Cooldown = 32;
-                s.Ammo--;
-                Emit(EventKind.Shotgun, s.Pos, s.Index);
-                break;
-
-            case WeaponKind.Saber when pressed:
-                s.Vel = s.Aim * Fx.Frac(55, 10);
-                s.Surface = Surface.None;
-                s.StickCooldown = 8;
-                s.LungeTimer = 12;
-                s.Cooldown = 30;
-                Emit(EventKind.SaberLunge, s.Pos, s.Index);
-                break;
-        }
-
-        if ((s.Weapon == WeaponKind.Blaster || s.Weapon == WeaponKind.Shotgun) && s.Ammo <= 0)
-            s.Weapon = WeaponKind.None;
-    }
-
-    private void Shoot(Spider s, V2 vel, int life, int dmg, bool pellet)
-    {
-        Projectiles.Add(new Projectile
-        {
-            Pos = s.Pos + s.Aim * Fx.FromInt(7),
-            Vel = vel,
-            Life = life,
-            Team = s.Team,
-            Owner = s.Index,
-            Damage = dmg,
-            Pellet = pellet,
-        });
-    }
-
-    private void UpdateProjectiles()
-    {
-        bool frozen = BugsFrozenThisTick;
-        foreach (var p in Projectiles)
-        {
-            if (frozen && p.Team < 0) continue;
-            if (--p.Life <= 0) { p.Alive = false; continue; }
-            V2 step = p.Vel / 2;
-            for (int i = 0; i < 2 && p.Alive; i++)
-            {
-                p.Pos += step;
-                if (Level.PointSolid(p.Pos)) p.Alive = false;
-            }
-        }
-        Projectiles.RemoveAll(p => !p.Alive);
-    }
-
-    // Blade = segment from the body along the aim. Cuts bugs and rival spiders, and bats
-    // hostile shots back where it points.
-    public static Fx SaberReach(Spider s)
-    {
-        Fx len = s.LungeTimer > 0 ? SaberLungeLen : SaberLen;
-        return s.Has(Perk.SizeMatters) ? len * Fx.Frac(14, 10) : len;
-    }
-
-    private void UpdateSabers()
-    {
-        Fx four = Fx.FromInt(4);
-        Fx deflectR = Fx.FromInt(6);
-        foreach (var s in Spiders)
-        {
-            if (!s.Alive || s.Weapon != WeaponKind.Saber) continue;
-            Fx len = SaberReach(s);
-            int dmg = s.LungeTimer > 0 ? 4 : 2;
-            Fx thick = s.Has(Perk.ThickBlades) ? Fx.FromInt(4) : Fx.One;
-            Fx knock = s.Has(Perk.ParticleTechnology) ? Fx.FromInt(5) : Fx.FromInt(2);
-            if (AnyHas(Perk.FeebleEnemies)) knock = knock * 2;
-
-            for (Fx t = four; t <= len; t += Fx.FromInt(3))
-            {
-                V2 pt = s.Pos + s.Aim * t;
-
-                foreach (var e in Enemies)
-                {
-                    if (!e.Alive || e.Friendly || e.HitCooldown > 0) continue;
-                    if (Physics.PointInBox(pt, e.Pos, e.HalfW + thick, e.HalfH + thick))
-                    {
-                        e.HitCooldown = 10;
-                        if (e.Kind != EnemyKind.Turret) e.Vel += s.Aim * knock;
-                        HurtEnemy(e, dmg, s.Index);
-                        Emit(EventKind.SaberHit, pt, s.Index);
-                        if (s.Has(Perk.Blademaster)) StartSlowMo(50);
-                    }
-                }
-
-                foreach (var o in Spiders)
-                {
-                    if (o == s || !o.Alive || o.Team == s.Team) continue;
-                    if (Physics.PointInBox(pt, o.Pos, Spider.HalfW + thick - Fx.One, Spider.HalfH + thick - Fx.One))
-                        Kill(o, s.Index);
-                }
-
-                foreach (var p in Projectiles)
-                {
-                    if (p.Team == s.Team) continue;
-                    if ((p.Pos - pt).WithinRadius(deflectR + thick - Fx.One))
-                    {
-                        Fx speed = Fx.Min(p.Vel.Length + Fx.FromInt(2), Fx.FromInt(9));
-                        p.Vel = s.Aim * speed;
-                        p.Team = s.Team;
-                        p.Owner = s.Index;
-                        p.Life = System.Math.Max(p.Life, 40);
-                        Emit(EventKind.Deflect, p.Pos, s.Index);
-                    }
-                }
-            }
-        }
-    }
-
     // --- enemies ------------------------------------------------------------------------
 
     private Spider? NearestSpider(V2 from, Fx range, bool needSight, int exceptTeam = int.MinValue)
@@ -726,6 +568,7 @@ public sealed partial class Sim
                     e.Dir = Fx.Sign(dir.X) >= 0 ? 1 : -1;
                     Projectiles.Add(new Projectile
                     {
+                        Kind = ProjKind.Spit,
                         Pos = e.Pos + dir * Fx.FromInt(8),
                         Vel = dir * Fx.Frac(26, 10),
                         Life = 160,
@@ -776,30 +619,38 @@ public sealed partial class Sim
     {
         foreach (var p in Projectiles)
         {
-            if (!p.Alive) continue;
+            if (!p.Alive || p.Kind == ProjKind.Mine) continue; // mines trigger themselves
+            bool explosive = p.Kind is ProjKind.Rocket or ProjKind.Grenade;
             if (p.Team >= 0)
             {
                 foreach (var e in Enemies)
                 {
-                    if (e.Alive && !e.Friendly && Physics.PointInBox(p.Pos, e.Pos, e.HalfW, e.HalfH))
+                    if (!e.Alive || e.Friendly || !Physics.PointInBox(p.Pos, e.Pos, e.HalfW, e.HalfH)) continue;
+                    if (explosive) { Blast(p); break; }
+                    if (p.Kind == ProjKind.Saw)
                     {
-                        if (e.Kind != EnemyKind.Turret) e.Vel += AnyHas(Perk.FeebleEnemies) ? p.Vel / 2 : p.Vel / 4;
+                        // Saws carve through and keep going.
+                        if (p.HitCooldown > 0) continue;
+                        p.HitCooldown = 8;
                         HurtEnemy(e, p.Damage, p.Owner);
-                        p.Alive = false;
-                        break;
+                        continue;
                     }
+                    if (e.Kind != EnemyKind.Turret) e.Vel += AnyHas(Perk.FeebleEnemies) ? p.Vel / 2 : p.Vel / 4;
+                    HurtEnemy(e, p.Damage, p.Owner);
+                    p.Alive = false;
+                    break;
                 }
             }
             if (!p.Alive) continue;
             foreach (var s in Spiders)
             {
                 if (!s.Alive || s.Team == p.Team) continue;
-                if (Physics.PointInBox(p.Pos, s.Pos, Spider.HalfW, Spider.HalfH))
-                {
-                    p.Alive = false;
-                    Kill(s, p.Owner);
-                    break;
-                }
+                if (!Physics.PointInBox(p.Pos, s.Pos, Spider.HalfW, Spider.HalfH)) continue;
+                if (explosive) { Blast(p); break; }
+                Kill(s, p.Owner);
+                if (p.Kind == ProjKind.Saw) continue;
+                p.Alive = false;
+                break;
             }
         }
         Projectiles.RemoveAll(p => !p.Alive);
@@ -847,15 +698,15 @@ public sealed partial class Sim
             if (cr.Respawn > 0)
             {
                 if (--cr.Respawn == 0)
-                    cr.Kind = AnyHas(Perk.MoreParticleBlades) && _rng.Chance(45) ? WeaponKind.Saber : cr.BaseKind;
+                    cr.Kind = cr.Random ? RollWeapon()
+                            : AnyHas(Perk.MoreParticleBlades) && _rng.Chance(45) ? WeaponKind.Saber : cr.BaseKind;
                 continue;
             }
             foreach (var s in Spiders)
             {
                 if (!s.Alive || !Physics.BoxesOverlap(s.Pos, Spider.HalfW, Spider.HalfH, cr.Pos, pick, pick)) continue;
-                s.Weapon = cr.Kind;
-                s.Ammo = MaxAmmo(s, cr.Kind);
-                s.Cooldown = 10;
+                if (s.Charge > 0 || s.BeamTimer > 0) continue; // mid-beam: don't swap
+                Arm(s, cr.Kind);
                 cr.Respawn = AnyHas(Perk.SupplyChain) ? 300 : 600;
                 Emit(EventKind.Pickup, cr.Pos, s.Index);
                 break;
@@ -916,10 +767,12 @@ public sealed partial class Sim
         s.Web = WebState.None;
         s.Weapon = WeaponKind.None;
         s.Ammo = 0;
+        s.Charge = s.BeamTimer = 0;
+        s.Beam.Clear();
         if (killer >= 0 && killer != s.Index) Spiders[killer].Kills++;
         if (Mode == GameMode.Story) Lives = System.Math.Max(0, Lives - 1);
         Emit(EventKind.SpiderDie, s.Pos, s.Index);
-        if (s.Has(Perk.LastChance)) Explode(s.Pos, s.Index, s.Team);
+        if (s.Has(Perk.LastChance)) Explode(s.Pos, Fx.FromInt(44), s.Index, s.Team, friendlyFire: false);
     }
 
     private void RespawnAt(Spider s, V2 pos, int invuln)
@@ -933,6 +786,7 @@ public sealed partial class Sim
         s.Invuln = invuln;
         s.LungeTimer = 0;
         s.Cooldown = 0;
+        s.Burn = 0;
         s.WebTarget = null;
         GrantSpawnShield(s);
         Emit(EventKind.SpiderRespawn, pos, s.Index);
@@ -1095,6 +949,14 @@ public sealed partial class Sim
         }
     }
 
+    // Fair Weapons: everyone starts the round holding the same (random) weapon.
+    private void StartVersusRound()
+    {
+        if (!Config.Has(VersusModifier.FairWeapons)) return;
+        WeaponKind k = RollWeapon();
+        foreach (var s in Spiders) Arm(s, k);
+    }
+
     private void VersusRules()
     {
         if (Phase == Phase.Intermission)
@@ -1113,7 +975,18 @@ public sealed partial class Sim
                 RespawnAt(s, Level.Start(s.Index), 60);
             }
             SetPhase(Phase.Playing);
+            StartVersusRound();
             return;
+        }
+
+        // Invading AI: a couple of bugs crash the fight every 12 seconds.
+        if (Config.Has(VersusModifier.InvadingAI) && Phase == Phase.Playing && PhaseTimer % 720 == 360 && Portals.Count > 0)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var e = SpawnEnemy(_rng.Chance(50) ? EnemyKind.Wasp : EnemyKind.Ant, Portals[_portalIdx++ % Portals.Count]);
+                if (e.Kind == EnemyKind.Ant) e.Dir = _rng.Chance(50) ? 1 : -1;
+            }
         }
 
         int aliveTeams = 0, lastTeam = -1, teamMask = 0;
@@ -1147,11 +1020,16 @@ public sealed partial class Sim
         {
             I(s.Alive ? 1 : 0); I(s.Pos.X.Raw); I(s.Pos.Y.Raw); I(s.Vel.X.Raw); I(s.Vel.Y.Raw);
             I((int)s.Surface); I((int)s.Web); I((int)s.Weapon); I(s.Ammo); I(s.RopeLen.Raw);
-            I((int)(s.Perks & 0x7FFFFFFF)); I(s.Shield ? 1 : 0); I(s.Cursor); I(s.Picked ? 1 : 0);
+            I((int)s.Perks); I((int)(s.Perks >> 32)); I(s.Shield ? 1 : 0); I(s.Cursor); I(s.Picked ? 1 : 0);
+            I(s.Charge); I(s.BeamTimer); I(s.Burn);
         }
         I(Enemies.Count);
         foreach (var e in Enemies) { I(e.Pos.X.Raw); I(e.Pos.Y.Raw); I(e.Hp); }
         I(Projectiles.Count);
+        foreach (var p in Projectiles) { I((int)p.Kind); I(p.Pos.X.Raw); I(p.Pos.Y.Raw); }
+        I(Drops.Count);
+        foreach (var d in Drops) { I((int)d.Kind); I(d.Pos.X.Raw); I(d.Pos.Y.Raw); I(d.Returning ? 1 : 0); }
+        I(DeathZoneY.Raw);
         return buf.ToArray();
     }
 }

@@ -36,7 +36,8 @@ public partial class Game : Node2D, IGameScene
 
     // Debug / screenshot hooks: godot-mono --path . -- --mode=versus --demo --autoshot=out.png
     private string? _autoShot;
-    private bool _debugPerkPick;
+    private bool _debugPerkPick, _debugAcid;
+    private WeaponKind _debugArm;
     private int _autoShotFrame = 240, _frame;
 
     public override void _Ready()
@@ -105,6 +106,7 @@ public partial class Game : Node2D, IGameScene
         _cfg = cfg;
         _sim = new Sim(cfg);
         if (_debugPerkPick) _sim.DebugStartPerkChoice();
+        if (_debugAcid) _sim.DebugAcidNow();
         _view.Sim = _sim;
         _bg.Theme = WorldView.ThemeFor(_sim.Level.Name);
         _shownLevel = -1;
@@ -185,6 +187,9 @@ public partial class Game : Node2D, IGameScene
             _accum -= NetConfig.TickSeconds;
             inputs[0] = ReadPlayer1(0);
             inputs[1] = _p2 != null ? _p2.Read(Vector2.Zero) : default;
+            if (_debugArm != WeaponKind.None) // debug only: keep everyone holding one weapon
+                foreach (var sp in _sim!.Spiders)
+                    if (sp.Alive && sp.Weapon == WeaponKind.None) _sim.DebugArm(sp, _debugArm);
             _sim!.Step(inputs[.._cfg.Humans]);
             _view.OnEvents(_sim.Events);
         }
@@ -510,6 +515,8 @@ public partial class Game : Node2D, IGameScene
                 case "net" when val == "join": GameManager.Instance.NetRole = NetRole.Guest; break;
                 case "addr": GameManager.Instance.JoinAddress = val; break;
                 case "perkpick": _debugPerkPick = true; break;
+                case "arm": _debugArm = Enum.Parse<WeaponKind>(val, ignoreCase: true); break;
+                case "acid": _debugAcid = true; break;
             }
         }
     }

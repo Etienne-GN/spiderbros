@@ -14,6 +14,8 @@ public partial class Menu : Node2D
     private double _accum;
 
     private VBoxContainer _setup = null!;
+    private Control _modsRow = null!;
+    private OptionButton _mods = null!;
     private Control _setupPanel = null!, _joinPanel = null!, _controlsPanel = null!;
     private Label _setupTitle = null!, _setupBlurb = null!;
     private OptionButton _players = null!, _level = null!, _bots = null!, _teams = null!, _rounds = null!;
@@ -133,6 +135,7 @@ public partial class Menu : Node2D
         _botsRow = AddOption(_setup, "CPU spiders", out _bots, "0", "1", "2", "3");
         _teamsRow = AddOption(_setup, "Teams", out _teams, "Every spider for itself", "People vs CPU", "2 vs 2");
         _roundsRow = AddOption(_setup, "Rounds to win", out _rounds, "3", "5", "7");
+        _modsRow = AddOption(_setup, "Modifiers", out _mods, "None", "Fair Weapons", "One Shot", "Invading AI", "All three");
         _bots.Selected = 1;
         _rounds.Selected = 1;
         var buttons = new HBoxContainer();
@@ -157,15 +160,17 @@ public partial class Menu : Node2D
             "Keyboard + mouse\n" +
             "  A / D  move     W / S  climb, reel silk in/out\n" +
             "  Space  jump     Mouse  aim\n" +
-            "  Left click  weapon     Right click  web (hold to swing)\n\n" +
+            "  Left click  weapon     Right click  web (hold to swing)\n" +
+            "  Q / middle click  throw weapon (hold empty-handed to call it back)\n\n" +
             "Gamepad\n" +
             "  Left stick  move     A  jump     Right stick  aim\n" +
-            "  RT / RB  weapon     LT / LB  web\n\n" +
+            "  RT / RB  weapon     LT / LB  web     Y  throw / recall\n\n" +
             "Player 2 without a gamepad\n" +
             "  Arrows  move + aim     Enter  jump\n" +
-            "  Right Shift  weapon     Right Ctrl  web\n\n" +
+            "  Right Shift  weapon     Right Ctrl  web     /  throw / recall\n\n" +
             "Tips: spiders stick to walls and ceilings. Land on bugs to squash them.\n" +
-            "The shotgun kicks hard: aim down and fire to rocket-jump. The saber bats shots back.", 18);
+            "The shotgun kicks hard: aim down and fire to rocket-jump. Blades bat shots back.\n" +
+            "Explosions spare nobody, yourself included.", 18);
 
         ShowPanel(null);
     }
@@ -229,14 +234,14 @@ public partial class Menu : Node2D
         _setupBlurb.Text = mode switch
         {
             GameMode.Story => "Take back Princess Lacewing from Baron Vespa's hive. Solo or co-op, with lives and checkpoints.",
-            GameMode.Waves => "Hold out against endless waves of bugs. Fallen spiders come back between waves.",
+            GameMode.Waves => "Hold out against endless waves of bugs with 3 shared lives. Every 5 waves: pick a perk and move to a new arena.",
             GameMode.Versus => "Spider vs spider. Team up with friends, or take on the CPU.",
             GameMode.Parkour => "No bugs, just you and the clock. Climb, swing, and don't touch the spikes.",
             _ => "",
         };
         _level.Clear();
         foreach (var def in Levels.For(mode)) _level.AddItem(def.Title);
-        _botsRow.Visible = _teamsRow.Visible = _roundsRow.Visible = mode == GameMode.Versus;
+        _botsRow.Visible = _teamsRow.Visible = _roundsRow.Visible = _modsRow.Visible = mode == GameMode.Versus;
         ShowPanel(_setupPanel);
     }
 
@@ -254,6 +259,14 @@ public partial class Menu : Node2D
             cfg.Bots = Mathf.Max(_bots.Selected, humans == 1 ? 1 : 0);
             cfg.Bots = Math.Min(cfg.Bots, 4 - humans);
             cfg.RoundsToWin = 3 + _rounds.Selected * 2;
+            cfg.Modifiers = _mods.Selected switch
+            {
+                1 => VersusModifier.FairWeapons,
+                2 => VersusModifier.OneShot,
+                3 => VersusModifier.InvadingAI,
+                4 => VersusModifier.FairWeapons | VersusModifier.OneShot | VersusModifier.InvadingAI,
+                _ => VersusModifier.None,
+            };
             int n = cfg.SpiderCount;
             cfg.Teams = _teams.Selected switch
             {

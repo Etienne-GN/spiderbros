@@ -28,9 +28,10 @@ CPU spiders in Versus).
 | Aim | Mouse | Right stick |
 | Weapon | Left click | RT / RB |
 | Web (hold to swing) | Right click | LT / LB |
+| Throw weapon (hold empty-handed to recall) | Q / middle click | Y |
 
 Local player 2 uses a gamepad. Without one, player 2 uses the arrows (move + aim), Enter
-(jump), Right Shift (weapon) and Right Ctrl (web).
+(jump), Right Shift (weapon), Right Ctrl (web) and / (throw).
 
 ## Layout
 

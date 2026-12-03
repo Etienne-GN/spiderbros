@@ -11,6 +11,7 @@ public enum Buttons : byte
     Jump  = 1 << 4,
     Fire  = 1 << 5, // use weapon
     Web   = 1 << 6, // shoot / hold grapple web
+    Throw = 1 << 7, // throw your weapon; hold with empty hands to call it back
 }
 
 // One player's input for one tick. Aim is a direction, not an angle: the view layer turns

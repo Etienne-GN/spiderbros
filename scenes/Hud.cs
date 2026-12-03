@@ -92,7 +92,7 @@ public partial class Hud : Control
         {
             GameMode.Story => $"{sim.Def.Title}\nLives {sim.Lives}    Score {sim.Score}",
             GameMode.Waves => $"{sim.Def.Title}  -  Wave {sim.Wave}    Bugs left {sim.Enemies.Count(e => !e.Friendly)}\nLives {sim.Lives}/{sim.MaxLives}    Score {sim.Score}",
-            GameMode.Versus => VersusLine(sim),
+            GameMode.Versus => VersusLine(sim) + (sim.DeathZoneActive ? "    THE ACID IS RISING" : ""),
             GameMode.Parkour => $"{sim.Def.Title}\n{FormatTime(sim.ParkourTicks)}",
             _ => "",
         };
@@ -102,13 +102,8 @@ public partial class Hud : Control
         foreach (var s in sim.Spiders)
         {
             string who = s.IsBot ? $"CPU {s.Index + 1}" : WorldView.PlayerNames[s.Index];
-            string weapon = s.Weapon switch
-            {
-                WeaponKind.Blaster => $"Blaster {s.Ammo}",
-                WeaponKind.Shotgun => $"Shotgun {s.Ammo}",
-                WeaponKind.Saber => "Laser saber",
-                _ => "unarmed",
-            };
+            string weapon = s.Weapon == WeaponKind.None ? "unarmed" : $"{Weapons.Name(s.Weapon)} {s.Ammo}";
+            if (s.Burn > 0 && s.Alive) weapon += "  burning!";
             if (!s.Alive) weapon = "down";
             if (s.Shield && s.Alive) weapon += "  [shield]";
             if (sim.Mode == GameMode.Versus) weapon += $"  ({s.Kills} KO)";

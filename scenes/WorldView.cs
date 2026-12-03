@@ -27,6 +27,7 @@ public partial class WorldView : Node2D
 
     private readonly Dictionary<int, SpiderRig> _rigs = new();
     private readonly List<Particle> _particles = new();
+    private readonly List<(Vector2 Pos, int Radius, float Life)> _flashes = new();
     private readonly RandomNumberGenerator _rand = new();
     private float _shake;
     private float _time;
@@ -91,9 +92,36 @@ public partial class WorldView : Node2D
                     Burst(p, new Color(0.7f, 0.9f, 1f), 12, 1.4f, 0.7f, -0.02f, glow: true);
                     break;
                 case EventKind.Explosion:
-                    Burst(p, new Color(1f, 0.55f, 0.2f), 30, 3.6f, 0.5f, 0.02f, glow: true);
-                    Burst(p, new Color(0.2f, 0.18f, 0.18f, 0.6f), 14, 1.2f, 1.2f, -0.02f);
-                    AddShake(7f);
+                {
+                    float k = Mathf.Max(e.Who, 20) / 32f; // Who carries the blast radius
+                    Burst(p, new Color(1f, 0.55f, 0.2f), (int)(30 * k), 3.6f * k, 0.5f, 0.02f, glow: true);
+                    Burst(p, new Color(1f, 0.9f, 0.6f), (int)(10 * k), 1.6f * k, 0.25f, 0f, glow: true);
+                    Burst(p, new Color(0.2f, 0.18f, 0.18f, 0.6f), (int)(14 * k), 1.2f * k, 1.2f, -0.02f);
+                    _flashes.Add((p, e.Who, 0.25f));
+                    AddShake(7f * k);
+                    break;
+                }
+                case EventKind.RailShot:
+                    Burst(p, new Color(0.45f, 0.75f, 1f), 10, 2.6f, 0.25f, 0f, glow: true);
+                    AddShake(3f);
+                    break;
+                case EventKind.BeamStart:
+                    Burst(p, new Color(1f, 0.35f, 0.5f), 14, 2.2f, 0.3f, 0f, glow: true);
+                    AddShake(4f);
+                    break;
+                case EventKind.Launch:
+                case EventKind.SawShot:
+                case EventKind.Throw:
+                    Burst(p, new Color(0.7f, 0.7f, 0.75f, 0.6f), 5, 1f, 0.4f, -0.01f);
+                    break;
+                case EventKind.Ricochet:
+                    Burst(p, new Color(1f, 0.85f, 0.5f), 5, 1.8f, 0.2f, 0.05f, glow: true);
+                    break;
+                case EventKind.BladeBreak:
+                    Burst(p, Sim != null && e.Who >= 0 ? SpiderColor(Sim.Spiders[e.Who]).Lightened(0.4f) : Colors.White, 14, 2f, 0.35f, 0f, glow: true);
+                    break;
+                case EventKind.Catch:
+                    Burst(p, new Color(0.7f, 0.9f, 1f), 6, 1.2f, 0.3f, 0f, glow: true);
                     break;
                 case EventKind.ShieldBreak:
                     Burst(p, new Color(0.6f, 0.9f, 1f), 18, 2.4f, 0.45f, 0f, glow: true);
@@ -162,6 +190,14 @@ public partial class WorldView : Node2D
             _particles[i] = p;
         }
 
+        for (int i = _flashes.Count - 1; i >= 0; i--)
+        {
+            var f = _flashes[i];
+            f.Life -= dt;
+            if (f.Life <= 0) _flashes.RemoveAt(i);
+            else _flashes[i] = f;
+        }
+
         _shake = Mathf.Max(0, _shake - dt * 22f);
         Shake = _shake > 0 ? new Vector2(_rand.RandfRange(-1, 1), _rand.RandfRange(-1, 1)) * _shake : Vector2.Zero;
         QueueRedraw();
@@ -174,9 +210,19 @@ public partial class WorldView : Node2D
         DrawTiles(theme);
         DrawCheckpointsAndGoal();
         DrawCrates();
+        foreach (var d in Sim.Drops) DrawDrop(d);
         foreach (var e in Sim.Enemies) DrawEnemy(e);
+        foreach (var s in Sim.Spiders) DrawAimGuide(s);
         foreach (var s in Sim.Spiders) DrawSpider(s);
         foreach (var p in Sim.Projectiles) DrawProjectile(p);
+        foreach (var s in Sim.Spiders) DrawBeam(s);
+        DrawDeathZone(theme);
+        foreach (var f in _flashes)
+        {
+            float k = f.Life / 0.25f;
+            DrawCircle(f.Pos, f.Radius * (1.1f - 0.3f * k), new Color(1f, 0.6f, 0.25f, 0.18f * k));
+            DrawCircle(f.Pos, f.Radius * 0.55f * (1.2f - 0.4f * k), new Color(1f, 0.9f, 0.7f, 0.5f * k));
+        }
         foreach (var p in _particles)
         {
             float a = Mathf.Clamp(p.Life / p.MaxLife, 0, 1);
@@ -363,16 +409,82 @@ public partial class WorldView : Node2D
         }
     }
 
+    // Thrown weapons: tumble while flying (blades spin like discs), rest flat on the ground.
+    private void DrawDrop(WeaponDrop d)
+    {
+        Vector2 p = d.Pos.ToGodot();
+        float speed = d.Vel.ToGodot().Length();
+        float angle = speed > 0.8f ? _time * (Weapons.CutsWhenThrown(d.Kind) ? 26f : 10f) + d.Owner : 0f;
+        Vector2 dir = Vector2.Right.Rotated(angle);
+        var color = SpiderColor(Sim!.Spiders[d.Owner]);
+        if (d.Returning) DrawLine(p, Sim.Spiders[d.Owner].Pos.ToGodot(), color with { A = 0.18f }, 0.6f, true);
+        DrawCircle(p, 6f, color with { A = 0.05f });
+        DrawWeaponShape(d.Kind, p - dir * 7f, dir, color, 1f, Weapons.IsBlade(d.Kind) ? 14f : 0f, Weapons.IsBlade(d.Kind));
+    }
+
+    // Railvolver aim guide: a faint dotted line along where the bolt will go (bounces too).
+    private void DrawAimGuide(Spider s)
+    {
+        if (!s.Alive || s.Weapon != WeaponKind.Railvolver || s.Cooldown > 0) return;
+        var pts = Sim.Trace(Sim!.Level, s.Pos + s.Aim * Fx.FromInt(7), s.Aim, Fx.FromInt(260), s.Has(Perk.ReflectiveBeams) ? 3 : 0);
+        var c = new Color(0.45f, 0.75f, 1f, 0.35f);
+        for (int i = 0; i + 1 < pts.Count; i++)
+        {
+            Vector2 a = pts[i].ToGodot(), b = pts[i + 1].ToGodot();
+            float len = a.DistanceTo(b);
+            Vector2 dir = (b - a) / Mathf.Max(len, 0.01f);
+            for (float t = 0; t < len; t += 6f) DrawLine(a + dir * t, a + dir * Mathf.Min(t + 2.5f, len), c, 0.6f);
+        }
+    }
+
+    private void DrawBeam(Spider s)
+    {
+        if (!s.Alive) return;
+        var color = SpiderColor(s);
+        if (s.Charge > 0)
+        {
+            float k = 1f - s.Charge / 24f;
+            Vector2 muzzle = s.Pos.ToGodot() + s.Aim.ToGodot() * 13f;
+            Glow(muzzle, 0.5f + 1.6f * k, new Color(1f, 0.35f, 0.5f).Lerp(Colors.White, k * 0.5f), 0.6f + k);
+            return;
+        }
+        if (s.Beam.Count < 2) return;
+        float flicker = 0.85f + 0.15f * Mathf.Sin(_time * 70f);
+        var core = new Color(1f, 0.35f, 0.5f);
+        for (int i = 0; i + 1 < s.Beam.Count; i++)
+        {
+            Vector2 a = s.Beam[i].ToGodot(), b = s.Beam[i + 1].ToGodot();
+            DrawLine(a, b, core with { A = 0.10f }, 11f * flicker, true);
+            DrawLine(a, b, core with { A = 0.35f }, 5f * flicker, true);
+            DrawLine(a, b, Colors.White.Lerp(core, 0.2f), 1.6f, true);
+        }
+        Glow(s.Beam[^1].ToGodot(), 1.6f * flicker, core, 1.2f);
+    }
+
+    // Versus sudden death: glowing acid rising from below.
+    private void DrawDeathZone(LevelTheme th)
+    {
+        if (!Sim!.DeathZoneActive) return;
+        float y = Sim.DeathZoneY.ToFloat();
+        float w = Sim.Level.Width * Level.TileSize, h = Sim.Level.Height * Level.TileSize + 64;
+        var acid = new Color(0.45f, 1f, 0.2f);
+        DrawRect(new Rect2(0, y, w, h - y), new Color(0.05f, 0.18f, 0.02f, 0.82f));
+        var surface = new List<Vector2>();
+        for (float x = 0; x <= w; x += 4f) surface.Add(new Vector2(x, y + Mathf.Sin(x * 0.12f + _time * 3f) * 1.4f));
+        DrawPolyline(surface.ToArray(), acid with { A = 0.9f }, 1.2f, true);
+        DrawRect(new Rect2(0, y - 10, w, 10), acid with { A = 0.05f });
+        for (int i = 0; i < 18; i++)
+        {
+            float bx = (i * 97.3f + _time * 11f * (1 + i % 3)) % w;
+            float by = y + 4 + (i * 13 % 20) + Mathf.Sin(_time * 2f + i) * 2f;
+            DrawCircle(new Vector2(bx, by), 0.8f + i % 3 * 0.4f, acid with { A = 0.35f });
+        }
+    }
+
     private void DrawWeaponIcon(WeaponKind k, Vector2 at, Vector2 dir, float scale)
     {
-        Vector2 a = at - dir * 4 * scale, b = at + dir * 4 * scale;
         var glyph = new Color(0.55f, 0.9f, 1f);
-        switch (k)
-        {
-            case WeaponKind.Blaster: DrawLine(a, b, glyph, 1.4f * scale); DrawCircle(b, 1f * scale, glyph); break;
-            case WeaponKind.Shotgun: DrawLine(a, b, glyph, 1.2f * scale); DrawLine(a + new Vector2(0, 1.6f), b + new Vector2(0, 1.6f), glyph, 1.2f * scale); break;
-            case WeaponKind.Saber: DrawLine(a - dir, b + dir * 2, glyph with { A = 0.35f }, 2.6f * scale); DrawLine(a - dir, b + dir * 2, Colors.White, 0.8f * scale); break;
-        }
+        DrawWeaponShape(k, at - dir * 6f * scale, dir, glyph, scale * 0.8f, Weapons.IsBlade(k) ? 9f : 0f, Weapons.IsBlade(k));
     }
 
     // --- spiders ------------------------------------------------------------------------
@@ -437,31 +549,111 @@ public partial class WorldView : Node2D
 
     private void DrawHeldWeapon(Spider s, Vector2 body, Vector2 aim, Color color)
     {
+        if (s.Weapon == WeaponKind.None) return;
+        float bladeLen = 0f;
+        if (Weapons.IsBlade(s.Weapon))
+        {
+            var shape = Sim.Blade(s);
+            bladeLen = shape.Len.ToFloat();
+            // Durability shows as a dimmer, flickering blade near the end.
+            float wear = Mathf.Clamp(s.Ammo / (float)Mathf.Max(1, Sim!.MaxAmmo(s, s.Weapon)), 0f, 1f);
+            if (wear < 0.3f && Mathf.Sin(_time * 40f) > 0.6f) bladeLen *= 0.85f;
+        }
+        DrawWeaponShape(s.Weapon, body + aim * 1.5f, aim, color, 1f, bladeLen, true, Weapons.IsBlade(s.Weapon) ? Sim.Blade(s).Thick.ToFloat() : 1f);
+    }
+
+    // One drawing per weapon, from its grip along dir. Used for held weapons, crate glyphs
+    // and thrown weapons. bladeLen > 0 draws a lit particle blade of that length.
+    private void DrawWeaponShape(WeaponKind k, Vector2 o, Vector2 dir, Color accent, float sc, float bladeLen = 0f, bool lit = true, float thick = 1f)
+    {
         var metal = new Color(0.14f, 0.15f, 0.18f);
         var metalHi = new Color(0.55f, 0.60f, 0.70f);
-        switch (s.Weapon)
+        var wood = new Color(0.14f, 0.09f, 0.06f);
+        Vector2 n = new(-dir.Y, dir.X);
+        Vector2 P(float along, float side = 0f) => o + (dir * along + n * side) * sc;
+        void Line(float a, float b, Color c, float w, float side = 0f) => DrawLine(P(a, side), P(b, side), c, w * sc, true);
+
+        void Blade(float from, float to, Vector2 bdir)
+        {
+            if (bladeLen <= 0) return;
+            var bl = accent.Lightened(0.3f);
+            Vector2 a = o + bdir * from * sc, b = o + bdir * to * sc;
+            float w = 1f + (thick - 1f) * 0.6f;
+            DrawLine(a, b, bl with { A = 0.12f }, 7f * w * sc, true);
+            DrawLine(a, b, bl with { A = 0.4f }, 3.5f * w * sc, true);
+            DrawLine(a, b, Colors.White.Lerp(bl, 0.25f), 1.2f * w * sc, true);
+        }
+
+        switch (k)
         {
             case WeaponKind.Blaster:
-                DrawLine(body + aim * 3, body + aim * 11, metal, 2.4f);
-                DrawLine(body + aim * 4, body + aim * 10, metalHi, 0.5f);
-                Glow(body + aim * 11.3f, 0.6f, color.Lightened(0.4f), 0.8f);
+                Line(1.5f, 9.5f, metal, 2.4f);
+                Line(2.5f, 8.5f, metalHi, 0.5f);
+                if (lit) Glow(P(9.8f), 0.6f * sc, accent.Lightened(0.4f), 0.8f);
                 break;
             case WeaponKind.Shotgun:
-                DrawLine(body + aim * 1, body + aim * 7, new Color(0.14f, 0.09f, 0.06f), 3.2f);
-                DrawLine(body + aim * 5, body + aim * 14, metal, 2.2f);
-                DrawLine(body + aim * 6, body + aim * 13, metalHi, 0.5f);
+                Line(-0.5f, 5.5f, wood, 3.2f);
+                Line(3.5f, 12.5f, metal, 2.2f);
+                Line(4.5f, 11.5f, metalHi, 0.5f);
                 break;
-            case WeaponKind.Saber:
+            case WeaponKind.AutoShotgun:
+                Line(-0.5f, 5f, wood, 3f);
+                Line(3f, 12f, metal, 2.8f);
+                Line(5f, 7.5f, metal, 2.4f, 2f); // drum
+                Line(4f, 11f, metalHi, 0.5f, -0.6f);
+                break;
+            case WeaponKind.Railvolver:
+                Line(0f, 4f, metal, 2.6f);
+                DrawCircle(P(4.5f), 1.8f * sc, metal); // cylinder
+                Line(5f, 13f, metal, 1.6f);
+                Line(5f, 13f, new Color(0.45f, 0.75f, 1f, lit ? 0.9f : 0.5f), 0.5f);
+                break;
+            case WeaponKind.LaserCannon:
+                Line(0f, 11f, metal, 3.6f);
+                Line(2f, 10f, new Color(1f, 0.35f, 0.5f, 0.8f), 0.7f);
+                Line(11f, 13f, metalHi, 4.2f);
+                break;
+            case WeaponKind.RocketLauncher:
+                Line(-2f, 12f, new Color(0.17f, 0.2f, 0.15f), 3.8f);
+                Line(-2f, 12f, metalHi with { A = 0.4f }, 0.5f, -1.3f);
+                Line(3f, 5f, metal, 1.8f, 2.5f); // grip
+                break;
+            case WeaponKind.GrenadeLauncher:
+                Line(-0.5f, 4f, wood, 3f);
+                DrawCircle(P(5.5f), 2.6f * sc, metal);
+                Line(6f, 12f, metal, 3.2f);
+                break;
+            case WeaponKind.Mines:
+                DrawCircle(P(5f), 3f * sc, new Color(0.2f, 0.17f, 0.12f));
+                DrawCircle(P(5f), 1f * sc, lit ? new Color(1f, 0.25f, 0.15f) : metalHi);
+                break;
+            case WeaponKind.Hecksaw:
             {
-                float len = (s.LungeTimer > 0 ? Sim.SaberLungeLen : Sim.SaberLen).ToFloat();
-                Vector2 hilt = body + aim * 4, tip = body + aim * len;
-                var blade = color.Lightened(0.3f);
-                DrawLine(body + aim * 1.5f, hilt, metal, 2.2f);
-                DrawLine(hilt, tip, blade with { A = 0.12f }, 7f, true);
-                DrawLine(hilt, tip, blade with { A = 0.4f }, 3.5f, true);
-                DrawLine(hilt, tip, Colors.White.Lerp(blade, 0.25f), 1.2f, true);
+                Line(0f, 5f, metal, 2f);
+                Vector2 c = P(9f);
+                float r = 4f * sc;
+                DrawCircle(c, r, new Color(0.3f, 0.3f, 0.34f));
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * Mathf.Tau / 8 + _time * 18f;
+                    DrawLine(c + Vector2.Right.Rotated(a) * r, c + Vector2.Right.Rotated(a + 0.3f) * (r + 1.3f * sc), metalHi, 0.7f * sc);
+                }
+                DrawCircle(c, 1f * sc, metal);
                 break;
             }
+            case WeaponKind.Saber or WeaponKind.BigBlade:
+                Line(0f, 2.5f, metal, k == WeaponKind.BigBlade ? 3f : 2.2f);
+                Blade(2.5f, Mathf.Max(bladeLen, 3f) - 1.5f, dir);
+                break;
+            case WeaponKind.DoubleBlade:
+                Line(-2f, 2f, metal, 2.2f);
+                Blade(2f, Mathf.Max(bladeLen, 3f) - 1.5f, dir);
+                Blade(-2f, -(Mathf.Max(bladeLen, 3f) - 1.5f), dir);
+                break;
+            case WeaponKind.Spear:
+                Line(-3f, 12f, new Color(0.22f, 0.2f, 0.22f), 1.4f); // long haft
+                Blade(12f, Mathf.Max(bladeLen, 14f) - 1.5f, dir);
+                break;
         }
     }
 
@@ -624,15 +816,72 @@ public partial class WorldView : Node2D
     {
         Vector2 pos = p.Pos.ToGodot();
         Vector2 v = p.Vel.ToGodot();
-        if (p.Team < 0)
+        if (p.Team < 0 && p.Kind == ProjKind.Spit)
         {
             Glow(pos, 1.3f, Acid, 1.2f);
             DrawLine(pos - v * 1.5f, pos, Acid with { A = 0.4f }, 1.4f, true);
             return;
         }
-        Color c = SpiderColor(Sim!.Spiders[p.Owner]).Lightened(0.35f);
-        float len = p.Pellet ? 0.5f : 1.1f;
-        DrawLine(pos - v * len, pos, c with { A = 0.25f }, p.Pellet ? 2.5f : 3.2f, true);
-        DrawLine(pos - v * len, pos, Colors.White.Lerp(c, 0.4f), p.Pellet ? 0.8f : 1f, true);
+        Color c = p.Owner >= 0 ? SpiderColor(Sim!.Spiders[p.Owner]).Lightened(0.35f) : Acid;
+        switch (p.Kind)
+        {
+            case ProjKind.Pellet:
+                DrawLine(pos - v * 0.5f, pos, c with { A = 0.25f }, 2.5f, true);
+                DrawLine(pos - v * 0.5f, pos, Colors.White.Lerp(c, 0.4f), 0.8f, true);
+                break;
+            case ProjKind.Rail:
+            {
+                var rail = new Color(0.45f, 0.75f, 1f);
+                DrawLine(pos - v * 1.6f, pos, rail with { A = 0.2f }, 4f, true);
+                DrawLine(pos - v * 1.6f, pos, Colors.White.Lerp(rail, 0.3f), 1.2f, true);
+                Glow(pos, 1.1f, rail, 1f);
+                break;
+            }
+            case ProjKind.Rocket:
+            {
+                Vector2 d = v.Normalized();
+                DrawLine(pos - d * 4f, pos + d * 2f, new Color(0.25f, 0.28f, 0.22f), 2.6f, true);
+                DrawCircle(pos + d * 2f, 1.2f, new Color(0.7f, 0.2f, 0.15f));
+                Glow(pos - d * 5f, 1f + Mathf.Sin(_time * 50f) * 0.3f, new Color(1f, 0.6f, 0.2f), 1f);
+                if (Engine.GetProcessFrames() % 2 == 0)
+                    _particles.Add(new Particle { Pos = pos - d * 5f, Vel = -d * 0.3f, Life = 0.6f, MaxLife = 0.6f, Size = 1.6f, Gravity = -0.01f, Color = new Color(0.3f, 0.3f, 0.32f, 0.5f) });
+                break;
+            }
+            case ProjKind.Grenade:
+            {
+                bool blink = p.Life < 30 && (p.Life / 4) % 2 == 0;
+                DrawCircle(pos, 2.2f, new Color(0.18f, 0.2f, 0.15f));
+                DrawCircle(pos + new Vector2(-0.6f, -0.6f), 0.7f, new Color(0.5f, 0.55f, 0.45f));
+                Glow(pos + new Vector2(0, -2f), 0.45f, blink ? Colors.White : new Color(1f, 0.3f, 0.2f), 0.8f);
+                break;
+            }
+            case ProjKind.Mine:
+            {
+                bool armed = p.Stuck && p.Timer >= 45;
+                DrawCircle(pos, 2.8f, new Color(0.2f, 0.17f, 0.12f));
+                DrawArc(pos, 2.8f, 0, Mathf.Tau, 12, new Color(0.05f, 0.04f, 0.03f), 0.6f);
+                var lamp = armed ? new Color(1f, 0.2f, 0.12f) : new Color(1f, 0.75f, 0.2f);
+                if (!armed || Mathf.Sin(_time * 6f + p.Pos.X.ToFloat()) > 0) Glow(pos, 0.7f, lamp, armed ? 1.2f : 0.6f);
+                if (armed) DrawArc(pos, 14f, 0, Mathf.Tau, 24, lamp with { A = 0.08f }, 0.6f);
+                break;
+            }
+            case ProjKind.Saw:
+            {
+                float r = 3.4f;
+                DrawCircle(pos, r + 2.5f, c with { A = 0.08f });
+                DrawCircle(pos, r, new Color(0.35f, 0.35f, 0.4f));
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * Mathf.Tau / 8 + _time * 30f;
+                    DrawLine(pos + Vector2.Right.Rotated(a) * r, pos + Vector2.Right.Rotated(a + 0.35f) * (r + 1.4f), new Color(0.8f, 0.82f, 0.88f), 0.7f);
+                }
+                DrawCircle(pos, 1f, c);
+                break;
+            }
+            default:
+                DrawLine(pos - v * 1.1f, pos, c with { A = 0.25f }, 3.2f, true);
+                DrawLine(pos - v * 1.1f, pos, Colors.White.Lerp(c, 0.4f), 1f, true);
+                break;
+        }
     }
 }

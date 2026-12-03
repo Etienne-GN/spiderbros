@@ -51,6 +51,7 @@ public sealed class PlayerControls
                 if (Key(Godot.Key.Space)) b |= Buttons.Jump;
                 if (Input.IsMouseButtonPressed(MouseButton.Left)) b |= Buttons.Fire;
                 if (Input.IsMouseButtonPressed(MouseButton.Right)) b |= Buttons.Web;
+                if (Key(Godot.Key.Q) || Input.IsMouseButtonPressed(MouseButton.Middle)) b |= Buttons.Throw;
                 if (mouseAim.LengthSquared() > 1f) aim = mouseAim;
                 break;
 
@@ -62,6 +63,7 @@ public sealed class PlayerControls
                 if (move.Y < -StickDeadzone || JoyButton(Godot.JoyButton.DpadUp)) b |= Buttons.Up;
                 if (move.Y > StickDeadzone || JoyButton(Godot.JoyButton.DpadDown)) b |= Buttons.Down;
                 if (JoyButton(Godot.JoyButton.A)) b |= Buttons.Jump;
+                if (JoyButton(Godot.JoyButton.Y)) b |= Buttons.Throw;
                 if (Input.GetJoyAxis(Pad, JoyAxis.TriggerRight) > TriggerThreshold || JoyButton(Godot.JoyButton.RightShoulder) || JoyButton(Godot.JoyButton.X))
                     b |= Buttons.Fire;
                 if (Input.GetJoyAxis(Pad, JoyAxis.TriggerLeft) > TriggerThreshold || JoyButton(Godot.JoyButton.LeftShoulder))
@@ -82,6 +84,7 @@ public sealed class PlayerControls
                 if (Key(Godot.Key.Enter) || Key(Godot.Key.KpEnter)) b |= Buttons.Jump;
                 if (RightSide(Godot.Key.Shift)) b |= Buttons.Fire;
                 if (RightSide(Godot.Key.Ctrl)) b |= Buttons.Web;
+                if (Key(Godot.Key.Slash)) b |= Buttons.Throw;
                 if (dir != Vector2.Zero) aim = dir;
                 break;
             }

@@ -31,8 +31,9 @@ public sealed partial class Sim
         if (goal is not V2 g) return inp;
 
         Fx dx = g.X - s.Pos.X, dy = g.Y - s.Pos.Y;
-        bool wantsRange = s.Weapon is WeaponKind.Blaster or WeaponKind.Shotgun && goal == target;
-        bool closeEnough = wantsRange && (g - s.Pos).WithinRadius(Fx.FromInt(s.Weapon == WeaponKind.Shotgun ? 50 : 80))
+        var (_, keepAway, maxRange) = BotRanges(s.Weapon);
+        bool wantsRange = s.Weapon != WeaponKind.None && !Weapons.IsBlade(s.Weapon) && goal == target;
+        bool closeEnough = wantsRange && (g - s.Pos).WithinRadius(Fx.FromInt(System.Math.Max(keepAway + 20, maxRange / 3)))
                            && Level.LineClear(s.Pos, g);
 
         // Path toward the goal (jump-aware search, refreshed a few times a second).
@@ -55,7 +56,7 @@ public sealed partial class Sim
         }
 
         // Saber: circle at a short distance, back off while the lunge recharges.
-        if (s.Weapon == WeaponKind.Saber && goal == target && (g - s.Pos).WithinRadius(Fx.FromInt(40)))
+        if (Weapons.IsBlade(s.Weapon) && goal == target && (g - s.Pos).WithinRadius(Fx.FromInt(40)))
         {
             bool recharging = s.Cooldown > 0;
             bool tooClose = (g - s.Pos).WithinRadius(Fx.FromInt(22));
@@ -98,21 +99,21 @@ public sealed partial class Sim
         if (target is V2 tgt && s.Weapon != WeaponKind.None && Level.LineClear(s.Pos, tgt))
         {
             long distSq = (tgt - s.Pos).LenSqRaw;
-            bool inRange = s.Weapon switch
-            {
-                WeaponKind.Blaster => distSq < Sq(240),
-                WeaponKind.Shotgun => distSq < Sq(110),
-                WeaponKind.Saber => distSq < Sq(55),
-                _ => false,
-            };
-            if (inRange)
+            var (minRange, _, range) = BotRanges(s.Weapon);
+            // Explosives: never at point blank (the blast would take the bot too).
+            bool inRange = distSq < Sq(range) && distSq > Sq(minRange);
+            if (inRange || s.BeamTimer > 0)
             {
                 // Edge-triggered weapons need a release between presses.
-                bool edge = s.Weapon != WeaponKind.Blaster;
-                // Sabers don't lunge on every opening: wait for a moment, like a duelist.
-                bool commit = s.Weapon != WeaponKind.Saber || _rng.Chance(6);
-                if (commit && (!edge || (s.Prev & Buttons.Fire) == 0)) inp.Buttons |= Buttons.Fire;
+                bool edge = s.Weapon is not (WeaponKind.Blaster or WeaponKind.AutoShotgun);
+                // Blades don't lunge on every opening: wait for a moment, like a duelist.
+                bool commit = !Weapons.IsBlade(s.Weapon) || _rng.Chance(6);
+                if (s.Weapon == WeaponKind.Mines) commit = _rng.Chance(3);
+                if (commit && inRange && (!edge || (s.Prev & Buttons.Fire) == 0)) inp.Buttons |= Buttons.Fire;
                 aim = tgt - s.Pos;
+                // Lobbed weapons: aim above the target, more for far ones.
+                if (s.Weapon is WeaponKind.GrenadeLauncher or WeaponKind.Mines)
+                    aim.Y -= Fx.Abs(aim.X) / 3;
             }
         }
 
@@ -198,6 +199,22 @@ public sealed partial class Sim
             if (Level.At(c + ox, r + oy) == Tile.Solid) return true;
         return false;
     }
+
+    // (don't fire closer than, preferred standoff, max range) in pixels.
+    private static (int min, int keepAway, int max) BotRanges(WeaponKind k) => k switch
+    {
+        WeaponKind.Blaster => (0, 60, 240),
+        WeaponKind.Shotgun or WeaponKind.AutoShotgun => (0, 30, 110),
+        WeaponKind.Railvolver => (0, 90, 320),
+        WeaponKind.LaserCannon => (0, 80, 280),
+        WeaponKind.Hecksaw => (0, 60, 200),
+        WeaponKind.RocketLauncher => (60, 100, 280),
+        WeaponKind.GrenadeLauncher => (50, 80, 170),
+        WeaponKind.Mines => (40, 60, 110),
+        WeaponKind.BigBlade or WeaponKind.Spear => (0, 0, 65),
+        _ when Weapons.IsBlade(k) => (0, 0, 55),
+        _ => (0, 0, 0),
+    };
 
     private static long Sq(int px) => (long)px * px << (2 * Fx.FractionBits);
 

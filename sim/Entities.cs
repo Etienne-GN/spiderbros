@@ -4,8 +4,6 @@ public enum Surface : byte { None, Floor, WallLeft, WallRight, Ceiling }
 
 public enum WebState : byte { None, Flying, Anchored }
 
-public enum WeaponKind : byte { None, Blaster, Saber, Shotgun }
-
 public enum EnemyKind : byte { Ant, Wasp, Turret }
 
 public sealed class Spider
@@ -33,7 +31,11 @@ public sealed class Spider
     public Fx WebTravel, RopeLen;
 
     public WeaponKind Weapon;
-    public int Ammo, Cooldown, LungeTimer;
+    public int Ammo, Cooldown, LungeTimer;   // Ammo doubles as blade durability
+    public int Charge, BeamTimer;            // laser cannon wind-up / beam time left
+    public readonly List<V2> Beam = new();   // current beam path (corner points)
+    public WeaponDrop? LastThrown;           // what hold-Throw calls back
+    public int Burn;                         // ticks spent in spikes/acid (Insulation)
 
     public int DeadTimer, Invuln;
     public int Kills;
@@ -78,7 +80,10 @@ public sealed class Projectile
     public int Team;  // shooter's team; -1 = fired by an enemy bug
     public int Owner; // shooter's spider index, -1 for enemies
     public int Damage;
-    public bool Pellet;
+    public ProjKind Kind;
+    public int Bounces;     // railvolver with Reflective Beams
+    public bool Stuck;      // mines
+    public int Timer, HitCooldown;
     public bool Alive = true;
 }
 
@@ -86,6 +91,7 @@ public sealed class Crate
 {
     public WeaponKind Kind;
     public WeaponKind BaseKind; // what the level put here (More Particle Blades can swap it)
+    public bool Random;         // arenas: rerolled from the whole arsenal every refill
     public V2 Pos;
     public int Respawn; // 0 = available
 }
@@ -102,6 +108,7 @@ public enum EventKind : byte
     EnemyHit, EnemyDie, Stomp, SpiderDie, SpiderRespawn, Pickup, Checkpoint,
     LevelClear, GameOver, TurretShot,
     PerkPicked, Explosion, ShieldBreak, SlowMo,
+    RailShot, BeamCharge, BeamStart, Launch, SawShot, Ricochet, BladeBreak, Throw, Catch,
 }
 
 // Fire-and-forget notifications for the view (sounds, particles). Not part of the

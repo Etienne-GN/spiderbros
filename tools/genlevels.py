@@ -138,7 +138,7 @@ levels['Arena2'] = g.rows()
 # ---------- ARENA 3: The Hive Pit (amber, vertical, wax shelves around a spike pit)
 g = G(56, 30)
 g.rect(0,0,55,0); g.rect(0,0,0,29); g.rect(55,0,55,29); g.ground(0,55,27)
-g.rect(20,27,35,29,' '); g.rect(20,29,35,29,'^')     # wide spike pit in the middle
+g.rect(20,27,35,28,' '); g.rect(20,28,35,28,'^')     # wide spike pit in the middle
 g.put(4,26,'1'); g.put(51,26,'2'); g.put(9,26,'3'); g.put(46,26,'4')
 g.rect(14,24,19,24); g.rect(36,24,41,24)               # pit-edge steps
 g.rect(22,21,33,21,'-'); g.put(27,20,'H')              # branch over the pit

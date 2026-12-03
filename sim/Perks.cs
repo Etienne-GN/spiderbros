@@ -5,10 +5,8 @@ namespace SpiderCore;
 // with a life back. Picks travel through the normal per-tick inputs (left/right to browse,
 // jump or weapon to take), so the choice is deterministic and works online.
 //
-// Not yet here, because the weapons/systems they modify don't exist yet: Bigger Boom,
-// More Boom, Cool Explosions, Light Legs (explosives, mines), Beaming Technology,
-// Reflective Beams (lasers, railvolver), Insulation (death zone), Vacuum (weapon recall),
-// and the versus-only Fair Weapons / One Shot / Invading AI.
+// Fair Weapons, One Shot and Invading AI are versus match rules (VersusModifier); they
+// sit in this table for their names and are never dealt as cards.
 public enum Perk : byte
 {
     Nothing,
@@ -37,9 +35,20 @@ public enum Perk : byte
     SpiderStorage,
     ImmovableObject,
     MoreParticleBlades,
+    BiggerBoom,
+    MoreBoom,
+    CoolExplosions,
+    LightLegs,
+    BeamingTechnology,
+    ReflectiveBeams,
+    Insulation,
+    Vacuum,
+    FairWeapons,
+    OneShot,
+    InvadingAI,
 }
 
-public readonly record struct PerkInfo(Perk Perk, string Name, string Description);
+public readonly record struct PerkInfo(Perk Perk, string Name, string Description, bool VersusOnly = false);
 
 public static class Perks
 {
@@ -70,7 +79,18 @@ public static class Perks
         new(Perk.Beeplomacy, "Beeplomacy", "Start each level with a friendly wasp."),
         new(Perk.SpiderStorage, "Spider Storage", "+1 max life (you still have to earn it)."),
         new(Perk.ImmovableObject, "Immovable Object", "You suffer less knockback."),
-        new(Perk.MoreParticleBlades, "More Particle Blades", "Weapon crates hold laser sabers more often."),
+        new(Perk.MoreParticleBlades, "More Particle Blades", "Particle blades turn up in crates more often."),
+        new(Perk.BiggerBoom, "Bigger Boom", "Your explosions are bigger."),
+        new(Perk.MoreBoom, "More Boom", "Explosives turn up in crates more often."),
+        new(Perk.CoolExplosions, "Cool Explosions", "Your explosions slow down time."),
+        new(Perk.LightLegs, "Light Legs", "You don't set off mines."),
+        new(Perk.BeamingTechnology, "Beaming Technology", "Laser beams fire for longer."),
+        new(Perk.ReflectiveBeams, "Reflective Beams", "Lasers and railvolver shots bounce off walls."),
+        new(Perk.Insulation, "Insulation", "Briefly survive spikes and the death zone."),
+        new(Perk.Vacuum, "Vacuum", "Call your thrown weapon back from anywhere, faster."),
+        new(Perk.FairWeapons, "Fair Weapons", "Everyone gets the same initial weapon.", VersusOnly: true),
+        new(Perk.OneShot, "One Shot", "Every weapon has one shot.", VersusOnly: true),
+        new(Perk.InvadingAI, "Invading AI", "AI spawns during battle.", VersusOnly: true),
     };
 
     public static PerkInfo Info(Perk p) => All[(int)p];
@@ -95,7 +115,7 @@ public sealed partial class Sim
         SetPhase(Phase.PerkChoice);
         foreach (var s in Spiders)
         {
-            var pool = Perks.All.Select(i => i.Perk).Where(p => p == Perk.Nothing || !s.Has(p)).ToList();
+            var pool = Perks.All.Where(i => !i.VersusOnly).Select(i => i.Perk).Where(p => p == Perk.Nothing || !s.Has(p)).ToList();
             int hand = s.Has(Perk.Picky) ? 4 : 3;
             s.Offer.Clear();
             while (s.Offer.Count < hand && pool.Count > 0)
@@ -112,6 +132,8 @@ public sealed partial class Sim
 
     // Test hook: jump straight to the card pick.
     internal void DebugStartPerkChoice() => StartPerkChoice();
+    internal Enemy DebugSpawnEnemy(EnemyKind kind, V2 pos) => SpawnEnemy(kind, pos);
+    internal void DebugArm(Spider s, WeaponKind k) { Arm(s, k); s.Cooldown = 0; }
 
     private void UpdatePerkChoice(ReadOnlySpan<SpiderInput> humanInputs)
     {
@@ -166,14 +188,4 @@ public sealed partial class Sim
         }
     }
 
-    // Last Chance: a burst that hurts every bug (and rival) nearby.
-    private void Explode(V2 at, int byIndex, int team)
-    {
-        Fx r = Fx.FromInt(44);
-        foreach (var e in Enemies)
-            if (!e.Friendly && e.Alive && (e.Pos - at).WithinRadius(r)) HurtEnemy(e, 5, byIndex);
-        foreach (var o in Spiders)
-            if (o.Alive && o.Team != team && (o.Pos - at).WithinRadius(r)) Kill(o, byIndex);
-        Emit(EventKind.Explosion, at, byIndex);
-    }
 }
