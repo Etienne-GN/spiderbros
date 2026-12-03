@@ -7,4 +7,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SpiderSim.Tests" />
+    <InternalsVisibleTo Include="SpiderBros" /> <!-- debug flags in Game.cs -->
+  </ItemGroup>
 </Project>

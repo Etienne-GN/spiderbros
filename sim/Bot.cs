@@ -207,6 +207,7 @@ public sealed partial class Sim
         long bestD = long.MaxValue;
         foreach (var e in Enemies)
         {
+            if (e.Friendly) continue;
             long d = (e.Pos - from).LenSqRaw;
             if (d < bestD) { bestD = d; best = e; }
         }

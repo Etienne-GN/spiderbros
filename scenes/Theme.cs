@@ -15,7 +15,7 @@ public sealed record LevelTheme(
     public static LevelTheme For(string levelName) => levelName switch
     {
         "Story2" => Log,
-        "Story3" => Hive,
+        "Story3" or "Arena3" => Hive,
         "Arena2" or "Parkour2" => Roots,
         _ => Garden,
     };

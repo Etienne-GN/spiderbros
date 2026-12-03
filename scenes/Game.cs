@@ -25,6 +25,7 @@ public partial class Game : Node2D, IGameScene
     private BackgroundView _bg = null!;
     private Hud _hud = null!;
     private Control _crosshair = null!;
+    private ColorRect _slowTint = null!;
 
     private readonly Queue<string> _cards = new();
     private PlayerControls _kbm = new(ControlDevice.KeyboardMouse);
@@ -35,6 +36,7 @@ public partial class Game : Node2D, IGameScene
 
     // Debug / screenshot hooks: godot-mono --path . -- --mode=versus --demo --autoshot=out.png
     private string? _autoShot;
+    private bool _debugPerkPick;
     private int _autoShotFrame = 240, _frame;
 
     public override void _Ready()
@@ -56,6 +58,10 @@ public partial class Game : Node2D, IGameScene
         var hudLayer = new CanvasLayer { Layer = 10 };
         AddChild(hudLayer);
         hudLayer.AddChild(new Vignette());
+        // Bullet time (Adrenaline / Blademaster): a cold tint over the world.
+        _slowTint = new ColorRect { Color = new Color(0.3f, 0.6f, 1f, 0f), MouseFilter = Control.MouseFilterEnum.Ignore };
+        _slowTint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        hudLayer.AddChild(_slowTint);
         _hud = new Hud();
         hudLayer.AddChild(_hud);
         _crosshair = new Crosshair();
@@ -98,6 +104,7 @@ public partial class Game : Node2D, IGameScene
     {
         _cfg = cfg;
         _sim = new Sim(cfg);
+        if (_debugPerkPick) _sim.DebugStartPerkChoice();
         _view.Sim = _sim;
         _bg.Theme = WorldView.ThemeFor(_sim.Level.Name);
         _shownLevel = -1;
@@ -159,6 +166,8 @@ public partial class Game : Node2D, IGameScene
         {
             UpdateCamera(delta);
             _hud.UpdateFrom(_sim);
+            float targetTint = _sim.SlowMo > 0 ? 0.12f : 0f;
+            _slowTint.Color = _slowTint.Color with { A = Mathf.Lerp(_slowTint.Color.A, targetTint, (float)Math.Min(1, delta * 8)) };
             UpdateBanners();
         }
         _crosshair.Visible = _stage == Stage.Running && !_paused && _p1PadInactive;
@@ -334,10 +343,22 @@ public partial class Game : Node2D, IGameScene
                 if (sim.Mode == GameMode.Parkour && sim.PhaseTimer < 90) banner = "GO!";
                 break;
             case Phase.Intermission when sim.Mode == GameMode.Waves:
-                banner = sim.Wave == 0 ? "GET READY" : $"WAVE {sim.Wave} CLEARED";
-                subText = sim.Wave == 0 ? "Grab a weapon from a crate!" : "Fallen spiders are back. Next wave incoming...";
-                color = new Color(0.6f, 1f, 0.6f);
+                if (sim.Wave % Sim.WavesPerLevel == 0)
+                {
+                    // Fresh arena (start of a run, or just after a perk pick).
+                    banner = sim.Def.Title.ToUpper();
+                    subText = sim.Wave == 0 ? "Grab a weapon from a crate!" : $"Level {sim.Wave / Sim.WavesPerLevel + 1}  -  one life restored";
+                }
+                else
+                {
+                    banner = $"WAVE {sim.Wave} CLEARED";
+                    int left = Sim.WavesPerLevel - sim.Wave % Sim.WavesPerLevel;
+                    subText = $"{left} more wave{(left > 1 ? "s" : "")} until the next perk";
+                }
+                color = new Color(0.6f, 1f, 0.8f);
                 break;
+            case Phase.PerkChoice:
+                break; // the PerkPicker overlay takes the screen
             case Phase.Intermission when sim.Mode == GameMode.Versus:
                 banner = sim.RoundWinner < 0 ? "DRAW!" : $"{Hud.TeamName(sim.RoundWinner).ToUpper()} TAKES THE ROUND";
                 color = sim.RoundWinner < 0 ? null : WorldView.PlayerColor(sim.RoundWinner).Lightened(0.3f);
@@ -488,6 +509,7 @@ public partial class Game : Node2D, IGameScene
                 case "net" when val == "host": GameManager.Instance.NetRole = NetRole.Host; _cfg.Humans = 2; break;
                 case "net" when val == "join": GameManager.Instance.NetRole = NetRole.Guest; break;
                 case "addr": GameManager.Instance.JoinAddress = val; break;
+                case "perkpick": _debugPerkPick = true; break;
             }
         }
     }

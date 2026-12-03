@@ -47,7 +47,12 @@ public partial class Hud : Control
         Stretch(_hint, 1f);
         _hint.OffsetTop = -36;
         _hint.Modulate = new Color(1, 1, 1, 0.75f);
+
+        _picker = new PerkPicker();
+        AddChild(_picker);
     }
+
+    private PerkPicker _picker = null!;
 
     // Full-width label at a vertical fraction of the screen, text centered.
     private static void Stretch(Label l, float y)
@@ -82,10 +87,11 @@ public partial class Hud : Control
 
     public void UpdateFrom(Sim sim)
     {
+        _picker.Sim = sim;
         string status = sim.Mode switch
         {
             GameMode.Story => $"{sim.Def.Title}\nLives {sim.Lives}    Score {sim.Score}",
-            GameMode.Waves => $"Wave {sim.Wave}    Bugs left {sim.Enemies.Count}\nScore {sim.Score}",
+            GameMode.Waves => $"{sim.Def.Title}  -  Wave {sim.Wave}    Bugs left {sim.Enemies.Count(e => !e.Friendly)}\nLives {sim.Lives}/{sim.MaxLives}    Score {sim.Score}",
             GameMode.Versus => VersusLine(sim),
             GameMode.Parkour => $"{sim.Def.Title}\n{FormatTime(sim.ParkourTicks)}",
             _ => "",
@@ -104,7 +110,10 @@ public partial class Hud : Control
                 _ => "unarmed",
             };
             if (!s.Alive) weapon = "down";
+            if (s.Shield && s.Alive) weapon += "  [shield]";
             if (sim.Mode == GameMode.Versus) weapon += $"  ({s.Kills} KO)";
+            int perks = System.Numerics.BitOperations.PopCount(s.Perks);
+            if (perks > 0) weapon += $"  +{perks} perk{(perks > 1 ? "s" : "")}";
             lines.Add($"{who}: {weapon}");
         }
         _players.Text = string.Join("\n", lines);

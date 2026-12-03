@@ -90,6 +90,15 @@ public partial class WorldView : Node2D
                 case EventKind.SpiderRespawn:
                     Burst(p, new Color(0.7f, 0.9f, 1f), 12, 1.4f, 0.7f, -0.02f, glow: true);
                     break;
+                case EventKind.Explosion:
+                    Burst(p, new Color(1f, 0.55f, 0.2f), 30, 3.6f, 0.5f, 0.02f, glow: true);
+                    Burst(p, new Color(0.2f, 0.18f, 0.18f, 0.6f), 14, 1.2f, 1.2f, -0.02f);
+                    AddShake(7f);
+                    break;
+                case EventKind.ShieldBreak:
+                    Burst(p, new Color(0.6f, 0.9f, 1f), 18, 2.4f, 0.45f, 0f, glow: true);
+                    AddShake(2f);
+                    break;
                 case EventKind.LevelClear:
                     Burst(p, new Color(0.85f, 0.9f, 1f), 40, 3f, 1.6f, 0.01f, glow: true);
                     break;
@@ -417,6 +426,13 @@ public partial class WorldView : Node2D
         }
 
         DrawHeldWeapon(s, body, aim, color);
+
+        if (s.Shield)
+        {
+            float shimmer = 0.6f + 0.4f * Mathf.Sin(_time * 5f + s.Index);
+            DrawCircle(body, 9f, new Color(0.55f, 0.85f, 1f, 0.06f * shimmer));
+            DrawArc(body, 9f, 0, Mathf.Tau, 28, new Color(0.6f, 0.9f, 1f, 0.55f * shimmer), 0.7f, true);
+        }
     }
 
     private void DrawHeldWeapon(Spider s, Vector2 body, Vector2 aim, Color color)
@@ -460,6 +476,7 @@ public partial class WorldView : Node2D
         switch (e.Kind)
         {
             case EnemyKind.Ant: DrawAnt(e, p, flash); break;
+            case EnemyKind.Wasp when e.Friendly: DrawAllyWasp(e, p); break;
             case EnemyKind.Wasp: DrawWasp(e, p, flash); break;
             case EnemyKind.Turret: DrawSpitter(e, p, flash); break;
         }
@@ -549,6 +566,22 @@ public partial class WorldView : Node2D
         Poly(p, d, black, new(2f, -2.8f), new(5f, -3f), new(6f, -0.5f), new(4f, 1.2f), new(2.2f, 0.4f));
         DrawLine(p + new Vector2(5.5f * d, 0.6f), p + new Vector2(6.8f * d, 2f), band, 0.5f);
         Glow(p + new Vector2(4.6f * d, -1.6f), 0.7f, EyeRed, 1.2f);
+    }
+
+    // Beeplomacy ally: a small pale-gold wasp with a cool cyan glow instead of red eyes.
+    private void DrawAllyWasp(Enemy e, Vector2 p)
+    {
+        float d = e.Dir;
+        var body = new Color(0.85f, 0.75f, 0.35f);
+        var dark = new Color(0.15f, 0.12f, 0.06f);
+        var ally = new Color(0.4f, 0.95f, 1f);
+        DrawCircle(p, 10f, ally with { A = 0.05f });
+        float flap = Mathf.Sin(_time * 60f);
+        Poly(p, d, new Color(0.85f, 0.95f, 1f, 0.25f), new(0f, -1.5f), new(-5f + flap * 1.5f, -6f - flap * 1.5f), new(-6.5f, -3.5f));
+        Poly(p, d, body, new(-1f, -1.5f), new(-5f, -1f), new(-7f, 1.5f), new(-1f, 1.5f));
+        DrawLine(p + new Vector2(-3f * d, -1.5f), p + new Vector2(-3.5f * d, 1.5f), dark, 0.7f);
+        Poly(p, d, body, new(-1f, -2f), new(2.5f, -2f), new(3.5f, 0.5f), new(0f, 1.2f));
+        Glow(p + new Vector2(2.6f * d, -0.8f), 0.45f, ally, 1f);
     }
 
     // Spitter beetle (the "turret"): a horned armoured dome over a sac of glowing acid

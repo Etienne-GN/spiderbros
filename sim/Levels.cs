@@ -52,6 +52,7 @@ public static partial class Levels
     {
         new("Arena1", "The Flowerpot", Array.Empty<string>(), Arena1Rows),
         new("Arena2", "Tangled Roots", Array.Empty<string>(), Arena2Rows),
+        new("Arena3", "The Hive Pit", Array.Empty<string>(), Arena3Rows),
     };
 
     public static IReadOnlyList<LevelDef> For(GameMode mode) => mode switch

@@ -38,6 +38,18 @@ public sealed class Spider
     public int DeadTimer, Invuln;
     public int Kills;
 
+    // Perks (bit per Perk), a one-hit shield, and the card hand while picking.
+    public ulong Perks;
+    public bool Has(Perk p) => (Perks & (1UL << (int)p)) != 0;
+    public bool Shield;
+    public bool SafetyNetUsed;
+    public readonly List<Perk> Offer = new();
+    public int Cursor;
+    public bool Picked;
+
+    // Objectification: the bug the web is stuck to (null = stuck to terrain).
+    public Enemy? WebTarget;
+
     // CPU brain memory (bots only; still deterministic sim state).
     public int BotThink, BotWebHold;
     public int[]? BotField;   // path-search scratch (parents), reused between searches
@@ -46,7 +58,7 @@ public sealed class Spider
     public int BotDirX, BotDirY;
 
     public V2 Center => Pos;
-    public V2 BladeTip => Pos + Aim * (LungeTimer > 0 ? Sim.SaberLungeLen : Sim.SaberLen);
+    public V2 BladeTip => Pos + Aim * Sim.SaberReach(this);
 }
 
 public sealed class Enemy
@@ -56,6 +68,7 @@ public sealed class Enemy
     public Fx HalfW, HalfH;
     public int Hp, Dir = 1, Timer, HitCooldown;
     public bool Alive = true;
+    public bool Friendly; // Beeplomacy wasp: hunts bugs, ignored by everyone else
 }
 
 public sealed class Projectile
@@ -72,6 +85,7 @@ public sealed class Projectile
 public sealed class Crate
 {
     public WeaponKind Kind;
+    public WeaponKind BaseKind; // what the level put here (More Particle Blades can swap it)
     public V2 Pos;
     public int Respawn; // 0 = available
 }
@@ -87,6 +101,7 @@ public enum EventKind : byte
     Jump, Shoot, Shotgun, SaberLunge, SaberHit, Deflect, WebShot, WebAttach,
     EnemyHit, EnemyDie, Stomp, SpiderDie, SpiderRespawn, Pickup, Checkpoint,
     LevelClear, GameOver, TurretShot,
+    PerkPicked, Explosion, ShieldBreak, SlowMo,
 }
 
 // Fire-and-forget notifications for the view (sounds, particles). Not part of the
